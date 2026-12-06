@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 from yubi_bond_engine.curve import ZeroCurve
 from yubi_bond_engine.daycount import year_fraction
@@ -18,6 +18,7 @@ from yubi_bond_engine.models import (
     MarketSnapshot,
     ONE,
     PricingResult,
+    YieldCurvePoint,
     ZERO,
 )
 from yubi_bond_engine.schedule import generate_schedule
@@ -136,8 +137,9 @@ class BondPricer:
         total_period_dcf = current_cf.day_count_fraction
         if total_period_dcf <= ZERO:
             return ONE
+        eff_settle = min(settlement_date, current_cf.accrual_end)
         rem_dcf = year_fraction(
-            settlement_date,
+            eff_settle,
             current_cf.accrual_end,
             bond.day_count,
             period_start=current_cf.accrual_start,
@@ -158,9 +160,10 @@ class BondPricer:
             if cf.accrual_start <= settlement_date < cf.payment_date:
                 if bond.coupon_type == CouponType.ZERO_COUPON:
                     return ZERO, cf, False
+                eff_settle = min(settlement_date, cf.accrual_end)
                 if cf.is_ex_dividend:
                     rem_dcf = year_fraction(
-                        settlement_date,
+                        eff_settle,
                         cf.accrual_end,
                         bond.day_count,
                         period_start=cf.accrual_start,
@@ -175,7 +178,7 @@ class BondPricer:
 
                 accrued_dcf = year_fraction(
                     cf.accrual_start,
-                    settlement_date,
+                    eff_settle,
                     bond.day_count,
                     period_start=cf.accrual_start,
                     period_end=cf.accrual_end,
@@ -390,7 +393,7 @@ class BondPricer:
     def compute_key_rate_dv01(
         bond: BondTermSheet,
         settlement_date: date,
-        curve_points: list,
+        curve_points: Sequence[YieldCurvePoint],
         z_spread: Decimal,
         schedule: Optional[list[CashFlow]] = None,
     ) -> dict[str, Decimal]:

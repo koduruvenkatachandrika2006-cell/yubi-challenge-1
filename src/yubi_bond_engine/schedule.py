@@ -164,8 +164,12 @@ def generate_schedule(
     freq_int = bond.frequency.value if bond.frequency != Frequency.ZERO else 1
 
     for idx in range(len(payment_dates)):
-        accrual_start = adjusted[idx]
-        accrual_end = adjusted[idx + 1]
+        if bond.adjust_accrual_dates:
+            accrual_start = adjusted[idx]
+            accrual_end = adjusted[idx + 1]
+        else:
+            accrual_start = unadjusted[idx]
+            accrual_end = unadjusted[idx + 1]
         pay_date = payment_dates[idx]
 
         rate = _resolve_coupon_rate(bond, accrual_start)

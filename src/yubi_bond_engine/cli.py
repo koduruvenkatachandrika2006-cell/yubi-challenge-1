@@ -111,7 +111,7 @@ def verify_runtime_invariants(
     return checks
 
 
-def cmd_run(bench_count: int = 10000, output_dir: Optional[Path] = None) -> int:
+def cmd_run(bench_count: int = 25000, output_dir: Optional[Path] = None) -> int:
     """Execute full end-to-end pricing, elasticity clearing, invariants, and benchmarks."""
     items, curve_pts, demand_spec = load_sample_portfolio()
     results = [BondPricer.price(b, m) for b, m in items]
@@ -184,10 +184,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     sub = parser.add_subparsers(dest="command")
 
     p_run = sub.add_parser("run", help="Run end-to-end portfolio valuation, invariants, and benchmark")
-    p_run.add_argument("--count", type=int, default=10000, help="Batch benchmark size")
+    p_run.add_argument("--count", type=int, default=25000, help="Batch benchmark size")
 
     p_bench = sub.add_parser("bench", help="Run high-throughput vectorized vs Decimal benchmark")
-    p_bench.add_argument("--count", type=int, default=50000, help="Number of bond evaluations")
+    p_bench.add_argument("--count", type=int, default=25000, help="Number of bond evaluations")
 
     p_ui = sub.add_parser("ui", help="Launch interactive web workbench & REST API")
     p_ui.add_argument("--host", default="127.0.0.1")
@@ -201,7 +201,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     cmd = args.command or "run"
 
     if cmd == "run":
-        return cmd_run(bench_count=getattr(args, "count", 10000))
+        return cmd_run(bench_count=getattr(args, "count", 25000))
     if cmd == "bench":
         items, _, _ = load_sample_portfolio()
         stats = run_benchmark_and_parity(items, target_count=args.count, workers=4)

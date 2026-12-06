@@ -1,0 +1,22 @@
+name: Yubi Challenge CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install strictly pinned dependencies
+        run: pip install --no-deps -r requirements.lock
+      - name: Run submission compliance & full test suite
+        run: python scripts/verify_submission.py
+      - name: Run one-command end-to-end pipeline
+        run: python run.py

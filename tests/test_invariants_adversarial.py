@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 
 from yubi_bond_engine.api import app
 from yubi_bond_engine.models import (
@@ -220,3 +221,15 @@ def test_starlette_api_endpoints() -> None:
 
     st_bad, _ = asyncio.run(_asgi_call("POST", "/api/price", {"bond": {}, "market": {}}))
     assert st_bad == 400
+
+
+def test_frozen_model_immutability() -> None:
+    bond = BondTermSheet(
+        bond_id="FROZEN",
+        issuer="Yubi",
+        issue_date=date(2025, 1, 1),
+        maturity_date=date(2030, 1, 1),
+        coupon_rate=Decimal("0.07"),
+    )
+    with pytest.raises(ValidationError):
+        bond.coupon_rate = Decimal("0.09")  # type: ignore[misc]

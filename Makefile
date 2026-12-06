@@ -10,7 +10,7 @@ test:
 	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m pytest
 
 bench:
-	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m yubi_bond_engine bench --count 50000
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m yubi_bond_engine bench --count 25000
 
 ui:
 	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m yubi_bond_engine ui --port 8000

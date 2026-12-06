@@ -118,3 +118,30 @@ def test_modified_following_month_boundary_and_ex_dividend() -> None:
     ai, _, is_ex = BondPricer.accrued_interest(bond, sched, date(2026, 1, 12))
     assert is_ex is True
     assert ai < Decimal("0")
+
+
+def test_unadjusted_accrual_vs_rolled_payment_and_movable_holidays() -> None:
+    # 2026-12-12 is Saturday -> payment rolls to Monday 2026-12-14, but contractual accrual ends 2026-12-12
+    bond = BondTermSheet(
+        bond_id="UNADJ-ACC",
+        issuer="Test",
+        face_value=Decimal("100"),
+        issue_date=date(2024, 12, 12),
+        maturity_date=date(2027, 12, 12),
+        coupon_rate=Decimal("0.08"),
+        frequency=Frequency.SEMI_ANNUAL,
+        day_count=DayCountConvention.ACT_ACT_ICMA,
+        business_day_convention=BusinessDayConvention.MODIFIED_FOLLOWING,
+        calendar=HolidayCalendarName.IN_MUMBAI,
+    )
+    sched = generate_schedule(bond)
+    dec_2026 = next(cf for cf in sched if cf.accrual_end == date(2026, 12, 12))
+    assert dec_2026.payment_date == date(2026, 12, 14)
+    assert dec_2026.day_count_fraction == Decimal("0.5")
+
+    # Movable US_NYSE Thanksgiving (4th Thursday of Nov 2026 -> Nov 26) & TARGET Good Friday (2026-04-03)
+    nyse = BusinessCalendar(HolidayCalendarName.US_NYSE)
+    target = BusinessCalendar(HolidayCalendarName.TARGET)
+    assert nyse.is_business_day(date(2026, 11, 26)) is False
+    assert target.is_business_day(date(2026, 4, 3)) is False
+    assert target.is_business_day(date(2026, 4, 6)) is False  # Easter Monday

@@ -7,13 +7,19 @@ from decimal import Decimal, Context, ROUND_HALF_EVEN
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # 34-digit IEEE-754 decimal128 precision context for deterministic financial math
 DECIMAL_CTX = Context(prec=34, rounding=ROUND_HALF_EVEN)
 ZERO = Decimal("0")
 ONE = Decimal("1")
 HUNDRED = Decimal("100")
+
+
+class FrozenModel(BaseModel):
+    """Immutable base model guaranteeing thread-safe deterministic value semantics."""
+
+    model_config = ConfigDict(frozen=True)
 
 
 class DayCountConvention(str, Enum):
@@ -74,21 +80,21 @@ class StubConvention(str, Enum):
     LONG_LAST = "LONG_LAST"
 
 
-class StepUpRate(BaseModel):
+class StepUpRate(FrozenModel):
     """Effective coupon rate starting on a given date."""
 
     effective_date: date
     coupon_rate: Decimal = Field(..., ge=Decimal("-0.5"), le=Decimal("2.0"))
 
 
-class AmortizationStep(BaseModel):
+class AmortizationStep(FrozenModel):
     """Principal redemption fraction (percentage of original face value) on a payment date."""
 
     payment_date: date
     redemption_pct: Decimal = Field(..., gt=ZERO, le=ONE)
 
 
-class BondTermSheet(BaseModel):
+class BondTermSheet(FrozenModel):
     """Complete fixed-income instrument specification."""
 
     bond_id: str = Field(..., min_length=1, max_length=64)
@@ -105,9 +111,10 @@ class BondTermSheet(BaseModel):
     calendar: HolidayCalendarName = HolidayCalendarName.IN_MUMBAI
     stub_convention: StubConvention = StubConvention.SHORT_FIRST
     end_of_month: bool = True
+    adjust_accrual_dates: bool = False
     ex_dividend_days: int = Field(default=0, ge=0, le=30)
-    step_up_schedule: list[StepUpRate] = Field(default_factory=list)
-    amortization_schedule: list[AmortizationStep] = Field(default_factory=list)
+    step_up_schedule: tuple[StepUpRate, ...] = ()
+    amortization_schedule: tuple[AmortizationStep, ...] = ()
 
     @model_validator(mode="after")
     def validate_term_sheet(self) -> "BondTermSheet":
@@ -131,7 +138,7 @@ class BondTermSheet(BaseModel):
         return self
 
 
-class CashFlow(BaseModel):
+class CashFlow(FrozenModel):
     """Single deterministic cash-flow event on a bond schedule."""
 
     period_index: int
@@ -147,21 +154,21 @@ class CashFlow(BaseModel):
     is_ex_dividend: bool = False
 
 
-class YieldCurvePoint(BaseModel):
+class YieldCurvePoint(FrozenModel):
     """Zero-coupon / spot rate node in years."""
 
     tenor_years: Decimal = Field(..., gt=ZERO, le=Decimal("150"))
     zero_rate: Decimal = Field(..., ge=Decimal("-0.20"), le=Decimal("2.0"))
 
 
-class MarketSnapshot(BaseModel):
+class MarketSnapshot(FrozenModel):
     """Point-in-time market data environment for pricing."""
 
     settlement_date: date
     quote_yield: Optional[Decimal] = Field(default=None, ge=Decimal("-0.5"), le=Decimal("5.0"))
     quote_clean_price: Optional[Decimal] = Field(default=None, gt=ZERO)
-    zero_curve: list[YieldCurvePoint] = Field(default_factory=list)
-    extra_holidays: list[date] = Field(default_factory=list)
+    zero_curve: tuple[YieldCurvePoint, ...] = ()
+    extra_holidays: tuple[date, ...] = ()
 
     @model_validator(mode="after")
     def validate_curve_strictly_increasing(self) -> "MarketSnapshot":
@@ -171,7 +178,7 @@ class MarketSnapshot(BaseModel):
         return self
 
 
-class PricingResult(BaseModel):
+class PricingResult(FrozenModel):
     """Deterministic pricing and risk sensitivity output."""
 
     bond_id: str
@@ -199,7 +206,7 @@ class DemandCurveModel(str, Enum):
     LOGISTIC = "LOGISTIC"
 
 
-class DemandCurveSpec(BaseModel):
+class DemandCurveSpec(FrozenModel):
     """Investor demand curve parameters for primary issuance / order-book clearing."""
 
     model: DemandCurveModel
@@ -230,7 +237,7 @@ class DemandCurveSpec(BaseModel):
         return self
 
 
-class ElasticityPoint(BaseModel):
+class ElasticityPoint(FrozenModel):
     """Demand, elasticity, and clearing analytics at a candidate clean price / yield."""
 
     clean_price: Decimal
