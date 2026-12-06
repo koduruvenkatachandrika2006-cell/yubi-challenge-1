@@ -65,8 +65,9 @@ def _act_act_icma(
     period_start: Optional[date],
     period_end: Optional[date],
     frequency: int,
+    anchor_end: bool = True,
 ) -> Decimal:
-    """ICMA ACT/ACT with notional sub-periods for short/long stub periods."""
+    """ICMA ACT/ACT with notional sub-periods for short/long front or back stubs."""
     if start == end:
         return ZERO
     if frequency <= 0:
@@ -86,21 +87,37 @@ def _act_act_icma(
             return ZERO
         return DECIMAL_CTX.divide(Decimal((end - start).days), denom)
 
-    # Short or long stub: decompose via notional regular periods anchored at period_end
+    # Front stub anchors at period_end (stepping backward); back stub anchors at period_start (forward)
     total = ZERO
-    cur_end = period_end
-    while cur_end > period_start:
-        notional_start = add_months(cur_end, -months_per_period, preserve_eom=True)
-        cur_start = max(period_start, notional_start)
+    if anchor_end:
+        cur_end = period_end
+        while cur_end > period_start:
+            notional_start = add_months(cur_end, -months_per_period, preserve_eom=True)
+            cur_start = max(period_start, notional_start)
+            seg_start = max(start, cur_start)
+            seg_end = min(end, cur_end)
+            if seg_end > seg_start:
+                notional_days = (cur_end - notional_start).days
+                denom = Decimal(frequency * notional_days)
+                total = DECIMAL_CTX.add(
+                    total, DECIMAL_CTX.divide(Decimal((seg_end - seg_start).days), denom)
+                )
+            cur_end = cur_start
+        return total
+
+    cur_start = period_start
+    while cur_start < period_end:
+        notional_end = add_months(cur_start, months_per_period, preserve_eom=True)
+        cur_end = min(period_end, notional_end)
         seg_start = max(start, cur_start)
         seg_end = min(end, cur_end)
         if seg_end > seg_start:
-            notional_days = (cur_end - notional_start).days
+            notional_days = (notional_end - cur_start).days
             denom = Decimal(frequency * notional_days)
             total = DECIMAL_CTX.add(
                 total, DECIMAL_CTX.divide(Decimal((seg_end - seg_start).days), denom)
             )
-        cur_end = cur_start
+        cur_start = cur_end
     return total
 
 
@@ -135,6 +152,7 @@ def year_fraction(
     period_start: Optional[date] = None,
     period_end: Optional[date] = None,
     frequency: int = 2,
+    anchor_end: bool = True,
 ) -> Decimal:
     """Compute exact Decimal year fraction between `start` and `end`.
 
@@ -151,6 +169,7 @@ def year_fraction(
                 period_start=period_start,
                 period_end=period_end,
                 frequency=frequency,
+                anchor_end=anchor_end,
             )
         )
 
@@ -162,7 +181,9 @@ def year_fraction(
     if convention == DayCountConvention.ACT_ACT_ISDA:
         return _act_act_isda(start, end)
     if convention == DayCountConvention.ACT_ACT_ICMA:
-        return _act_act_icma(start, end, period_start, period_end, frequency)
+        return _act_act_icma(
+            start, end, period_start, period_end, frequency, anchor_end=anchor_end
+        )
     if convention == DayCountConvention.THIRTY_360_US:
         return _thirty_360(start, end, european=False)
     if convention == DayCountConvention.THIRTY_E_360:

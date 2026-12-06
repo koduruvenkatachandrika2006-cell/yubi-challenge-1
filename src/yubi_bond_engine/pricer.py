@@ -44,6 +44,7 @@ def _safeguarded_root_find(
     x0: Decimal,
     max_iter: int = 100,
     tol: Decimal = TOL,
+    min_lo: Decimal = Decimal("-0.99"),
 ) -> tuple[Decimal, int]:
     """Safeguarded Newton-Raphson with automatic bracket expansion and bisection fallback.
 
@@ -58,7 +59,7 @@ def _safeguarded_root_find(
     while f_lo * f_hi > ZERO and expand < 20:
         span = DECIMAL_CTX.subtract(hi, lo)
         if abs(f_lo) < abs(f_hi):
-            lo = max(Decimal("-0.99"), DECIMAL_CTX.subtract(lo, span))
+            lo = max(min_lo, DECIMAL_CTX.subtract(lo, span))
             f_lo = DECIMAL_CTX.subtract(fn(lo)[0], target)
         else:
             hi = DECIMAL_CTX.add(hi, DECIMAL_CTX.multiply(span, Decimal("2")))
@@ -170,9 +171,11 @@ class BondPricer:
                         period_end=cf.accrual_end,
                         frequency=freq,
                     )
-                    neg_accrued = -DECIMAL_CTX.multiply(
-                        DECIMAL_CTX.multiply(cf.notional_remaining, cf.coupon_rate),
-                        rem_dcf,
+                    neg_accrued = DECIMAL_CTX.minus(
+                        DECIMAL_CTX.multiply(
+                            DECIMAL_CTX.multiply(cf.notional_remaining, cf.coupon_rate),
+                            rem_dcf,
+                        )
                     )
                     return neg_accrued, cf, True
 
@@ -302,9 +305,11 @@ class BondPricer:
             dirty = DECIMAL_CTX.add(dirty, pv)
 
             # d/dy (1 + y/f)^(-m) = -(m / f) * (1 + y/f)^(-(m+1)) = -(m / (f * base)) * df
-            term_deriv = -DECIMAL_CTX.divide(
-                DECIMAL_CTX.multiply(period_exp, pv),
-                DECIMAL_CTX.multiply(freq_dec, base),
+            term_deriv = DECIMAL_CTX.minus(
+                DECIMAL_CTX.divide(
+                    DECIMAL_CTX.multiply(period_exp, pv),
+                    DECIMAL_CTX.multiply(freq_dec, base),
+                )
             )
             d_dirty = DECIMAL_CTX.add(d_dirty, term_deriv)
         return dirty, d_dirty
@@ -335,6 +340,8 @@ class BondPricer:
 
         def _log_price_and_deriv(y: Decimal) -> tuple[Decimal, Decimal]:
             dirty, d_dirty = BondPricer._dirty_and_deriv(bond, sched, settlement_date, y)
+            if dirty <= ZERO:
+                raise ValueError(f"Non-positive dirty price {dirty} encountered at yield {y}")
             return dirty.ln(DECIMAL_CTX), DECIMAL_CTX.divide(d_dirty, dirty)
 
         return _safeguarded_root_find(
@@ -343,6 +350,7 @@ class BondPricer:
             lo=lo,
             hi=hi,
             x0=guess,
+            min_lo=Decimal(str(-0.99 * freq)),
         )
 
     @staticmethod
@@ -481,10 +489,10 @@ class BondPricer:
         )
         # Symmetric central-difference DV01 (price impact per 1bp yield move)
         d_up, _, _, _, _, _ = BondPricer.price_from_yield(
-            bond, market.settlement_date, DECIMAL_CTX.add(ytm, BPS), schedule=sched
+            bond, market.settlement_date, DECIMAL_CTX.add(ytm, BPS), schedule=sched, extra_holidays=extra_hols
         )
         d_dn, _, _, _, _, _ = BondPricer.price_from_yield(
-            bond, market.settlement_date, DECIMAL_CTX.subtract(ytm, BPS), schedule=sched
+            bond, market.settlement_date, DECIMAL_CTX.subtract(ytm, BPS), schedule=sched, extra_holidays=extra_hols
         )
         dv01 = DECIMAL_CTX.divide(DECIMAL_CTX.subtract(d_dn, d_up), Decimal("2"))
 

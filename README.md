@@ -64,7 +64,7 @@ Open `http://127.0.0.1:8000` for the live Bond Pricing Workbench (`POST /api/pri
 ## Automated Test & Pre-Submission Verification
 
 ```bash
-# Run full unit, edge-case, adversarial & invariant test suite (25 tests, ~25s)
+# Run full unit, edge-case, adversarial & invariant test suite (32 tests, ~17s)
 python -m pytest
 
 # Verify repo structure, pinned dependencies, SUBMISSION.md <= 800 words, and tests
