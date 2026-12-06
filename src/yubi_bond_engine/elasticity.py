@@ -63,9 +63,11 @@ class DemandElasticityEngine:
         q = DECIMAL_CTX.divide(spec.max_demand, denom)
         share = DECIMAL_CTX.divide(q, spec.max_demand)
         # dQ/dP = -k * Q * (1 - Q / Q_max)
-        dq_dp = -DECIMAL_CTX.multiply(
-            DECIMAL_CTX.multiply(spec.logistic_slope, q),
-            DECIMAL_CTX.subtract(ONE, share),
+        dq_dp = DECIMAL_CTX.minus(
+            DECIMAL_CTX.multiply(
+                DECIMAL_CTX.multiply(spec.logistic_slope, q),
+                DECIMAL_CTX.subtract(ONE, share),
+            )
         )
         return q, dq_dp
 
@@ -84,6 +86,8 @@ class DemandElasticityEngine:
         price_b: Decimal,
     ) -> Decimal:
         """Midpoint (arc) price elasticity between `price_a` and `price_b`."""
+        if price_a == price_b:
+            return DemandElasticityEngine.point_price_elasticity(spec, price_a)
         q_a, _ = DemandElasticityEngine.demand_and_derivative(spec, price_a)
         q_b, _ = DemandElasticityEngine.demand_and_derivative(spec, price_b)
         pct_q = DECIMAL_CTX.divide(
@@ -105,14 +109,22 @@ class DemandElasticityEngine:
         schedule: Optional[list[CashFlow]] = None,
     ) -> ElasticityPoint:
         """Evaluate bond price, demand, price elasticity, and yield elasticity at `ytm`."""
-        _, clean, _, _, mod_dur, _ = BondPricer.price_from_yield(
+        dirty, clean, _, _, mod_dur, _ = BondPricer.price_from_yield(
             bond, settlement_date, ytm, schedule=schedule
         )
+        if clean <= ZERO:
+            raise ValueError(f"clean_price must be strictly positive for elasticity, got {clean}")
         q, _ = DemandElasticityEngine.demand_and_derivative(spec, clean)
         ed = DemandElasticityEngine.point_price_elasticity(spec, clean)
-        # Chain rule: E_y = (y / Q) * (dQ/dP) * (dP/dy) = -Ed * y * D_mod * (P_dirty / P_clean)
-        # Using modified duration wrt clean price: dP/dy ≈ -D_mod * P_clean => E_y = -Ed * y * D_mod
-        ey = -DECIMAL_CTX.multiply(DECIMAL_CTX.multiply(ed, ytm), mod_dur)
+        # Exact chain rule: dP_clean/dy = dP_dirty/dy = -D_mod * P_dirty
+        # => E_y = (y / Q) * (dQ/dP_clean) * (dP_clean/dy) = -Ed * y * D_mod * (P_dirty / P_clean)
+        dirty_clean_ratio = DECIMAL_CTX.divide(dirty, clean)
+        ey = DECIMAL_CTX.minus(
+            DECIMAL_CTX.multiply(
+                DECIMAL_CTX.multiply(DECIMAL_CTX.multiply(ed, ytm), mod_dur),
+                dirty_clean_ratio,
+            )
+        )
         sold = min(q, spec.supply_target)
         proceeds = DECIMAL_CTX.divide(
             DECIMAL_CTX.multiply(clean, sold), bond.face_value
@@ -144,12 +156,15 @@ class DemandElasticityEngine:
                 )
 
         sched = schedule or generate_schedule(bond, settlement_date=settlement_date)
+        lo_bound = max(Decimal("0.01"), DECIMAL_CTX.multiply(spec.reference_price, Decimal("0.05")))
+        hi_bound = max(Decimal("500.0"), DECIMAL_CTX.multiply(spec.reference_price, Decimal("5.0")))
         p_star, _ = _safeguarded_root_find(
             fn=lambda p: DemandElasticityEngine.demand_and_derivative(spec, p),
             target=spec.supply_target,
-            lo=Decimal("1.0"),
-            hi=Decimal("500.0"),
+            lo=lo_bound,
+            hi=hi_bound,
             x0=spec.reference_price,
+            min_lo=Decimal("1e-6"),
         )
         y_star, _ = BondPricer.solve_ytm(bond, settlement_date, p_star, schedule=sched)
         return DemandElasticityEngine.evaluate_at_yield(

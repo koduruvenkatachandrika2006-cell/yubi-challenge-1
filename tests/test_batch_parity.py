@@ -40,3 +40,9 @@ def test_benchmark_runner_meets_parity_gate() -> None:
     assert stats.max_abs_dv01_parity_diff < 1e-8
     assert stats.vectorized_kernel_throughput_per_sec > 10000
     assert stats.vectorized_e2e_throughput_per_sec > 1000
+
+
+def test_empty_batch_raises_value_error() -> None:
+    import pytest
+    with pytest.raises(ValueError, match="at least one"):
+        _build_vectorized_tensors([])

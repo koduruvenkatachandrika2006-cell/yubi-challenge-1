@@ -97,6 +97,8 @@ def _build_vectorized_tensors(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Convert heterogeneous bond term sheets into padded `(N, M)` NumPy tensors."""
     n = len(items)
+    if n == 0:
+        raise ValueError("Batch pricing requires at least one (bond, market) item")
     schedules = [
         generate_schedule(b, settlement_date=m.settlement_date, extra_holidays=tuple(m.extra_holidays))
         for b, m in items

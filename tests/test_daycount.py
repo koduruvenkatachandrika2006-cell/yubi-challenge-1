@@ -44,6 +44,12 @@ def test_act_act_icma_regular_and_stubs() -> None:
     long_frac = year_fraction(l1, l2, DayCountConvention.ACT_ACT_ICMA, l1, l2, frequency=2)
     assert Decimal("0.74") < long_frac < Decimal("0.76")
 
+    # Short back stub anchored at period_start (2026-02-28 to 2026-05-15)
+    b1, b2 = date(2026, 2, 28), date(2026, 5, 15)
+    back_frac = year_fraction(b1, b2, DayCountConvention.ACT_ACT_ICMA, b1, b2, frequency=2, anchor_end=False)
+    expected_back = DECIMAL_CTX.divide(Decimal((b2 - b1).days), Decimal(2 * (date(2026, 8, 31) - b1).days))
+    assert back_frac == expected_back
+
 
 def test_thirty_360_us_and_european_feb_and_31st_rules() -> None:
     # 30/360 US treats end of Feb to end of Feb as 30 days/month

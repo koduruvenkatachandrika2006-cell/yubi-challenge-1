@@ -163,6 +163,7 @@ def generate_schedule(
     notional = bond.face_value
     freq_int = bond.frequency.value if bond.frequency != Frequency.ZERO else 1
 
+    anchor_end = bond.stub_convention in (StubConvention.SHORT_FIRST, StubConvention.LONG_FIRST)
     for idx in range(len(payment_dates)):
         if bond.adjust_accrual_dates:
             accrual_start = adjusted[idx]
@@ -180,6 +181,7 @@ def generate_schedule(
             period_start=accrual_start,
             period_end=accrual_end,
             frequency=freq_int,
+            anchor_end=anchor_end,
         )
         coupon_amt = DECIMAL_CTX.multiply(DECIMAL_CTX.multiply(notional, rate), dcf)
         principal_amt = redemptions[idx]
