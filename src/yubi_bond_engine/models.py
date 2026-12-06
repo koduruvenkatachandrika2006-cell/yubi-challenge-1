@@ -5,9 +5,17 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal, Context, ROUND_HALF_EVEN
 from enum import Enum
-from typing import Optional
+from types import MappingProxyType
+from typing import Annotated, Mapping, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    model_validator,
+)
 
 # 34-digit IEEE-754 decimal128 precision context for deterministic financial math
 DECIMAL_CTX = Context(prec=34, rounding=ROUND_HALF_EVEN)
@@ -16,10 +24,25 @@ ONE = Decimal("1")
 HUNDRED = Decimal("100")
 
 
+def _freeze_key_rate_map(value: object) -> Mapping[str, Decimal]:
+    if isinstance(value, MappingProxyType):
+        return value
+    if isinstance(value, Mapping):
+        return MappingProxyType({str(k): v if isinstance(v, Decimal) else Decimal(str(v)) for k, v in value.items()})
+    raise TypeError("key_rate_dv01 must be a mapping")
+
+
+ImmutableKeyRateMap = Annotated[
+    Mapping[str, Decimal],
+    AfterValidator(_freeze_key_rate_map),
+    PlainSerializer(lambda m: dict(m), return_type=dict[str, Decimal]),
+]
+
+
 class FrozenModel(BaseModel):
     """Immutable base model guaranteeing thread-safe deterministic value semantics."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
 
 class DayCountConvention(str, Enum):
@@ -192,7 +215,7 @@ class PricingResult(FrozenModel):
     convexity: Decimal
     dv01: Decimal
     z_spread_bps: Optional[Decimal] = None
-    key_rate_dv01: dict[str, Decimal] = Field(default_factory=dict)
+    key_rate_dv01: ImmutableKeyRateMap = Field(default_factory=lambda: MappingProxyType({}))
     cash_flows_remaining: int
     next_coupon_date: Optional[date] = None
     is_ex_dividend: bool = False

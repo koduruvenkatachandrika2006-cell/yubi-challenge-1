@@ -153,12 +153,14 @@ def cmd_run(bench_count: int = 25000, output_dir: Optional[Path] = None) -> int:
 
     # Benchmarks & Parity
     bench = run_benchmark_and_parity(items, target_count=bench_count, workers=4)
-    print("\n--- Throughput, Latency & Numerical Parity Benchmark ---")
+    print("\n--- Like-for-Like Throughput, Latency & 5-Metric Parity Benchmark ---")
     print(
-        f"Bonds Evaluated : {bench.total_bonds:,}\n"
+        f"Bonds Evaluated : {bench.total_bonds:,} (Decimal sample n={bench.decimal_sample_n:,}, 5 yield metrics)\n"
         f"Decimal Latency : p50={bench.p50_us:.2f}us | p95={bench.p95_us:.2f}us | p99={bench.p99_us:.2f}us\n"
-        f"Vectorized Time : {bench.vectorized_sec:.5f}s ({bench.vectorized_throughput_per_sec:,.0f} bonds/sec, {bench.speedup_vs_decimal:.1f}x speedup)\n"
-        f"Max Parity Diff : clean={bench.max_abs_clean_parity_diff:.2e} | dirty={bench.max_abs_dirty_parity_diff:.2e}\n"
+        f"NumPy Kernel    : {bench.vectorized_kernel_sec:.5f}s ({bench.vectorized_kernel_throughput_per_sec:,.0f} bonds/sec, {bench.kernel_speedup_vs_decimal:.1f}x kernel speedup)\n"
+        f"Vectorized E2E  : {bench.vectorized_e2e_sec:.4f}s ({bench.vectorized_e2e_throughput_per_sec:,.0f} bonds/sec, {bench.e2e_speedup_vs_decimal:.1f}x e2e speedup incl. schedule+pack)\n"
+        f"Max Parity Diff : clean={bench.max_abs_clean_parity_diff:.2e} | dirty={bench.max_abs_dirty_parity_diff:.2e} | "
+        f"mod_dur={bench.max_abs_mod_dur_parity_diff:.2e} | conv={bench.max_abs_convexity_parity_diff:.2e} | dv01={bench.max_abs_dv01_parity_diff:.2e}\n"
         f"Concurrent Exact: {bench.concurrent_bit_exact}"
     )
 

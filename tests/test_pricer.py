@@ -100,6 +100,39 @@ def test_z_spread_matches_flat_curve_shift() -> None:
     zc = ZeroCurve(flat_curve)
     assert zc.has_negative_forward() is False
     assert isinstance(zc.discount_factor(Decimal("2.5")), Decimal)
+    # Flat-zero extrapolation invariant beyond last node (10Y): r(20Y) == f(20Y) == 0.06
+    assert zc.zero_rate(Decimal("20")) == Decimal("0.06")
+    assert zc.instantaneous_forward(Decimal("20")) == Decimal("0.06")
+
+
+def test_zero_curve_negative_forward_diagnostics() -> None:
+    from yubi_bond_engine.curve import ZeroCurve
+
+    # 1. Single negative-rate node
+    c_single_neg = ZeroCurve([YieldCurvePoint(tenor_years=Decimal("1"), zero_rate=Decimal("-0.005"))])
+    assert c_single_neg.has_negative_forward() is True
+
+    # 2. Negative first forward followed by positive forwards
+    c_neg_first = ZeroCurve([
+        YieldCurvePoint(tenor_years=Decimal("1"), zero_rate=Decimal("-0.01")),
+        YieldCurvePoint(tenor_years=Decimal("2"), zero_rate=Decimal("0.03")),
+    ])
+    assert c_neg_first.has_negative_forward() is True
+
+    # 3. Completely positive curve with strictly positive forwards
+    c_pos = ZeroCurve([
+        YieldCurvePoint(tenor_years=Decimal("1"), zero_rate=Decimal("0.05")),
+        YieldCurvePoint(tenor_years=Decimal("5"), zero_rate=Decimal("0.06")),
+    ])
+    assert c_pos.has_negative_forward() is False
+
+    # 4. Positive zero rates, but steep inversion causes negative forward between 1Y and 2Y
+    # log_df(1) = -0.08, log_df(2) = -0.02*2 = -0.04 => fwd(1,2) = (-0.04 - (-0.08)) / 1 = -0.04 < 0
+    c_neg_mid = ZeroCurve([
+        YieldCurvePoint(tenor_years=Decimal("1"), zero_rate=Decimal("0.08")),
+        YieldCurvePoint(tenor_years=Decimal("2"), zero_rate=Decimal("0.02")),
+    ])
+    assert c_neg_mid.has_negative_forward() is True
 
 
 def test_zero_coupon_multi_year_duration_and_price() -> None:

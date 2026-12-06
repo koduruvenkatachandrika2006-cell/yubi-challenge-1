@@ -35,4 +35,8 @@ def test_benchmark_runner_meets_parity_gate() -> None:
     assert stats.concurrent_bit_exact is True
     assert stats.max_abs_clean_parity_diff < 1e-8
     assert stats.max_abs_dirty_parity_diff < 1e-8
-    assert stats.vectorized_throughput_per_sec > 10000
+    assert stats.max_abs_mod_dur_parity_diff < 1e-7
+    assert stats.max_abs_convexity_parity_diff < 1e-6
+    assert stats.max_abs_dv01_parity_diff < 1e-8
+    assert stats.vectorized_kernel_throughput_per_sec > 10000
+    assert stats.vectorized_e2e_throughput_per_sec > 1000

@@ -5,7 +5,6 @@ from __future__ import annotations
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import date
 from decimal import Decimal
 from typing import Sequence
 
@@ -18,19 +17,26 @@ from yubi_bond_engine.schedule import generate_schedule
 
 @dataclass(frozen=True)
 class BatchBenchmarkStats:
-    """Empirical latency percentiles and numerical parity metrics."""
+    """Like-for-like empirical latency, throughput, and 5-metric parity metrics."""
 
     total_bonds: int
+    decimal_sample_n: int
     decimal_sequential_sec: float
     decimal_concurrent_sec: float
-    vectorized_sec: float
-    vectorized_throughput_per_sec: float
-    speedup_vs_decimal: float
+    vectorized_kernel_sec: float
+    vectorized_e2e_sec: float
+    vectorized_kernel_throughput_per_sec: float
+    vectorized_e2e_throughput_per_sec: float
+    kernel_speedup_vs_decimal: float
+    e2e_speedup_vs_decimal: float
     p50_us: float
     p95_us: float
     p99_us: float
     max_abs_clean_parity_diff: float
     max_abs_dirty_parity_diff: float
+    max_abs_mod_dur_parity_diff: float
+    max_abs_convexity_parity_diff: float
+    max_abs_dv01_parity_diff: float
     concurrent_bit_exact: bool
 
 
@@ -130,24 +136,27 @@ def _build_vectorized_tensors(
 
 def run_benchmark_and_parity(
     base_items: Sequence[tuple[BondTermSheet, MarketSnapshot]],
-    target_count: int = 10000,
+    target_count: int = 25000,
     workers: int = 4,
 ) -> BatchBenchmarkStats:
-    """Measure sequential Decimal, concurrent Decimal, vectorized NumPy speed & exact parity."""
-    # Expand base portfolio deterministically to `target_count` items with varied yields
+    """Measure like-for-like yield-mode Decimal vs. NumPy (kernel & e2e) and 5-metric parity."""
     expanded: list[tuple[BondTermSheet, MarketSnapshot]] = []
     n_base = len(base_items)
     for idx in range(target_count):
         bond, snap = base_items[idx % n_base]
         shift = Decimal(str(((idx % 41) - 20) * 0.0005))
         y0 = snap.quote_yield if snap.quote_yield is not None else Decimal("0.07")
+        # Strip zero_curve so Decimal and NumPy compare identical 5-metric yield pricing
         shifted_snap = snap.model_copy(
-            update={"quote_yield": max(Decimal("0.005"), y0 + shift), "quote_clean_price": None}
+            update={
+                "quote_yield": max(Decimal("0.005"), y0 + shift),
+                "quote_clean_price": None,
+                "zero_curve": (),
+            }
         )
         expanded.append((bond, shifted_snap))
 
-    # Measure per-bond Decimal latencies on first min(500, target_count) bonds
-    sample_n = min(500, target_count)
+    sample_n = min(1000, target_count)
     sample_items = expanded[:sample_n]
     per_bond_us: list[float] = []
     t0 = time.perf_counter()
@@ -159,45 +168,63 @@ def run_benchmark_and_parity(
     seq_sample_sec = time.perf_counter() - t0
     est_decimal_seq_sec = seq_sample_sec * (target_count / sample_n)
 
-    # Concurrent Decimal check for bit-for-bit determinism
     t1 = time.perf_counter()
     conc_results = price_batch_deterministic(sample_items, max_workers=workers)
     conc_sample_sec = time.perf_counter() - t1
     est_decimal_conc_sec = conc_sample_sec * (target_count / sample_n)
-    bit_exact = all(
-        a.clean_price == b.clean_price and a.dirty_price == b.dirty_price and a.dv01 == b.dv01
-        for a, b in zip(seq_results, conc_results)
-    )
+    bit_exact = all(a == b for a, b in zip(seq_results, conc_results))
 
-    # Build tensors & time pure vectorized kernel
+    # Measure full end-to-end vectorized path (schedule build + tensor pack + kernel)
+    t_prep0 = time.perf_counter()
     cf_mat, exp_mat, yields, freqs, accrued = _build_vectorized_tensors(expanded)
+    prep_sec = time.perf_counter() - t_prep0
+
     # Warm-up pass
     _ = price_batch_vectorized(cf_mat[:16], exp_mat[:16], yields[:16], freqs[:16], accrued[:16])
 
     t2 = time.perf_counter()
-    v_dirty, v_clean, _, _, _ = price_batch_vectorized(cf_mat, exp_mat, yields, freqs, accrued)
-    vec_sec = time.perf_counter() - t2
+    v_dirty, v_clean, v_mod, v_conv, v_dv01 = price_batch_vectorized(
+        cf_mat, exp_mat, yields, freqs, accrued
+    )
+    kernel_sec = time.perf_counter() - t2
+    e2e_sec = prep_sec + kernel_sec
 
-    # Parity check against Decimal truth on the sample slice
+    # 5-metric numerical parity on the full measured Decimal sample slice
     max_clean_diff = max(
         abs(float(res.clean_price) - float(v_clean[i])) for i, res in enumerate(seq_results)
     )
     max_dirty_diff = max(
         abs(float(res.dirty_price) - float(v_dirty[i])) for i, res in enumerate(seq_results)
     )
+    max_mod_diff = max(
+        abs(float(res.modified_duration) - float(v_mod[i])) for i, res in enumerate(seq_results)
+    )
+    max_conv_diff = max(
+        abs(float(res.convexity) - float(v_conv[i])) for i, res in enumerate(seq_results)
+    )
+    max_dv01_diff = max(
+        abs(float(res.dv01) - float(v_dv01[i])) for i, res in enumerate(seq_results)
+    )
 
     lat_arr = np.array(per_bond_us, dtype=np.float64)
     return BatchBenchmarkStats(
         total_bonds=target_count,
+        decimal_sample_n=sample_n,
         decimal_sequential_sec=round(est_decimal_seq_sec, 4),
         decimal_concurrent_sec=round(est_decimal_conc_sec, 4),
-        vectorized_sec=round(vec_sec, 6),
-        vectorized_throughput_per_sec=round(target_count / max(vec_sec, 1e-9), 1),
-        speedup_vs_decimal=round(est_decimal_seq_sec / max(vec_sec, 1e-9), 1),
+        vectorized_kernel_sec=round(kernel_sec, 6),
+        vectorized_e2e_sec=round(e2e_sec, 4),
+        vectorized_kernel_throughput_per_sec=round(target_count / max(kernel_sec, 1e-9), 1),
+        vectorized_e2e_throughput_per_sec=round(target_count / max(e2e_sec, 1e-9), 1),
+        kernel_speedup_vs_decimal=round(est_decimal_seq_sec / max(kernel_sec, 1e-9), 1),
+        e2e_speedup_vs_decimal=round(est_decimal_seq_sec / max(e2e_sec, 1e-9), 1),
         p50_us=round(float(np.percentile(lat_arr, 50)), 2),
         p95_us=round(float(np.percentile(lat_arr, 95)), 2),
         p99_us=round(float(np.percentile(lat_arr, 99)), 2),
         max_abs_clean_parity_diff=max_clean_diff,
         max_abs_dirty_parity_diff=max_dirty_diff,
+        max_abs_mod_dur_parity_diff=max_mod_diff,
+        max_abs_convexity_parity_diff=max_conv_diff,
+        max_abs_dv01_parity_diff=max_dv01_diff,
         concurrent_bit_exact=bit_exact,
     )

@@ -33,7 +33,7 @@ A deterministic, institutional-grade fixed-income pricing, risk analytics, and p
         [5] Outputs: CLI Report + output/dashboard.html + Starlette Workbench UI
 ```
 
-## One-Command Execution (Runs End-to-End in < 5 Seconds)
+## One-Command Execution (`python run.py` Completes End-to-End Within ~25 Seconds)
 
 ```bash
 # Cross-platform (Windows PowerShell, macOS, Linux)
@@ -64,7 +64,7 @@ Open `http://127.0.0.1:8000` for the live Bond Pricing Workbench (`POST /api/pri
 ## Automated Test & Pre-Submission Verification
 
 ```bash
-# Run full unit, edge-case, adversarial & invariant test suite (24 tests)
+# Run full unit, edge-case, adversarial & invariant test suite (25 tests, ~25s)
 python -m pytest
 
 # Verify repo structure, pinned dependencies, SUBMISSION.md <= 800 words, and tests

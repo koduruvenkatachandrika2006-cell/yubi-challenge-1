@@ -233,3 +233,16 @@ def test_frozen_model_immutability() -> None:
     )
     with pytest.raises(ValidationError):
         bond.coupon_rate = Decimal("0.09")  # type: ignore[misc]
+
+    from yubi_bond_engine.models import YieldCurvePoint
+    res = BondPricer.price(
+        bond,
+        MarketSnapshot(
+            settlement_date=date(2026, 1, 1),
+            quote_yield=Decimal("0.07"),
+            zero_curve=(YieldCurvePoint(tenor_years=Decimal("5"), zero_rate=Decimal("0.065")),),
+        ),
+    )
+    assert "5Y" in res.key_rate_dv01
+    with pytest.raises(TypeError):
+        res.key_rate_dv01["5Y"] = Decimal("999")  # type: ignore[index]

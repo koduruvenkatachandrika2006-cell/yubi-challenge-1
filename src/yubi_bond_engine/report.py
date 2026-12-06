@@ -146,8 +146,10 @@ def render_html_report(
         {
             "clearing_price": str(clearing_point.clean_price),
             "clearing_ytm_pct": f"{float(clearing_point.ytm) * 100:.4f}%",
-            "throughput_bonds_per_sec": benchmark.vectorized_throughput_per_sec,
-            "parity_max_diff": benchmark.max_abs_clean_parity_diff,
+            "kernel_throughput_bonds_per_sec": benchmark.vectorized_kernel_throughput_per_sec,
+            "e2e_throughput_bonds_per_sec": benchmark.vectorized_e2e_throughput_per_sec,
+            "parity_max_clean_diff": benchmark.max_abs_clean_parity_diff,
+            "parity_max_dv01_diff": benchmark.max_abs_dv01_parity_diff,
         }
     )
 
@@ -200,9 +202,9 @@ def render_html_report(
 
     <div class="kpi-grid">
       <div class="kpi">
-        <div class="label">Vectorized Throughput</div>
-        <div class="val">{benchmark.vectorized_throughput_per_sec:,.0f} bonds/s</div>
-        <div class="sub">{benchmark.speedup_vs_decimal:.1f}x faster than sequential Decimal</div>
+        <div class="label">NumPy Kernel / E2E Throughput</div>
+        <div class="val">{benchmark.vectorized_kernel_throughput_per_sec:,.0f} bonds/s</div>
+        <div class="sub">E2E (incl. schedule+pack): {benchmark.vectorized_e2e_throughput_per_sec:,.0f} bonds/s ({benchmark.e2e_speedup_vs_decimal:.1f}x)</div>
       </div>
       <div class="kpi">
         <div class="label">Decimal Latency (p50 / p99)</div>
@@ -210,9 +212,9 @@ def render_html_report(
         <div class="sub">p95: {benchmark.p95_us:.0f} µs | Bit-exact concurrent: {benchmark.concurrent_bit_exact}</div>
       </div>
       <div class="kpi">
-        <div class="label">Decimal-Vector Parity</div>
+        <div class="label">5-Metric Decimal-Vector Parity</div>
         <div class="val">{benchmark.max_abs_clean_parity_diff:.2e}</div>
-        <div class="sub">Max absolute clean price divergence across {benchmark.total_bonds:,} bonds</div>
+        <div class="sub">ModDur: {benchmark.max_abs_mod_dur_parity_diff:.1e} | Conv: {benchmark.max_abs_convexity_parity_diff:.1e} | DV01: {benchmark.max_abs_dv01_parity_diff:.1e}</div>
       </div>
       <div class="kpi">
         <div class="label">Issuance Clearing (Q = S)</div>

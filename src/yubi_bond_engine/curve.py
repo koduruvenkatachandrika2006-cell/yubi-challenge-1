@@ -7,9 +7,18 @@ from typing import Sequence
 
 from yubi_bond_engine.models import DECIMAL_CTX, ONE, YieldCurvePoint, ZERO
 
+_NEG_FWD_EPS = Decimal("-1e-12")
+
 
 class ZeroCurve:
-    """Log-linear discount factor zero-coupon curve computed in 34-digit Decimal."""
+    """Log-linear discount factor zero-coupon curve in 34-digit Decimal.
+
+    Extrapolation convention: flat zero-rate extrapolation outside the observed
+    node range `[t_0, t_{n-1}]` (`r(t) = r_0` for `t <= t_0` and `r(t) = r_{n-1}`
+    for `t >= t_{n-1}`). Consequently, the implied instantaneous forward rate is
+    `r_0` on `[0, t_0]`, piecewise constant `-d(log DF)/dt` on `[t_i, t_{i+1}]`,
+    and `r_{n-1}` on `[t_{n-1}, inf)`.
+    """
 
     def __init__(self, points: Sequence[YieldCurvePoint]) -> None:
         if not points:
@@ -59,7 +68,7 @@ class ZeroCurve:
         return exponent.exp(DECIMAL_CTX)
 
     def instantaneous_forward(self, t: Decimal | float) -> Decimal:
-        """Return piecewise constant Decimal forward rate at maturity `t`."""
+        """Return exact implied forward rate consistent with flat-zero extrapolation."""
         td = self._to_decimal(t)
         if td <= self.tenors[0]:
             return self.rates[0]
@@ -73,12 +82,14 @@ class ZeroCurve:
         return self.rates[-1]
 
     def has_negative_forward(self) -> bool:
-        """Arbitrage diagnostic: check if any implied forward rate is negative."""
+        """Arbitrage diagnostic: check initial, interior, and tail forward rates."""
+        if self.rates[0].is_nan() or self.rates[0] < _NEG_FWD_EPS:
+            return True
         for i in range(len(self.tenors) - 1):
             num = DECIMAL_CTX.minus(
                 DECIMAL_CTX.subtract(self.log_dfs[i + 1], self.log_dfs[i])
             )
             den = DECIMAL_CTX.subtract(self.tenors[i + 1], self.tenors[i])
-            if DECIMAL_CTX.divide(num, den) < Decimal("-1e-12"):
+            if DECIMAL_CTX.divide(num, den) < _NEG_FWD_EPS:
                 return True
-        return self.rates[0].is_nan()
+        return self.rates[-1] < _NEG_FWD_EPS
