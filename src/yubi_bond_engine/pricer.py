@@ -387,6 +387,43 @@ class BondPricer:
         return z_opt
 
     @staticmethod
+    def compute_key_rate_dv01(
+        bond: BondTermSheet,
+        settlement_date: date,
+        curve_points: list,
+        z_spread: Decimal,
+        schedule: Optional[list[CashFlow]] = None,
+    ) -> dict[str, Decimal]:
+        """Compute partial DV01 per curve tenor node via +/-1bp central difference."""
+        if not curve_points:
+            return {}
+        sched = schedule or generate_schedule(bond, settlement_date=settlement_date)
+        future = BondPricer._future_cash_flows(sched, settlement_date)
+        curve_dc = BondPricer._curve_day_count(bond)
+        times = [(year_fraction(settlement_date, cf.payment_date, curve_dc), amt) for cf, amt in future]
+
+        def _pv_on(pts: list) -> Decimal:
+            c = ZeroCurve(pts)
+            return sum(
+                (DECIMAL_CTX.multiply(amt, c.discount_factor(t_yr, spread=z_spread)) for t_yr, amt in times),
+                ZERO,
+            )
+
+        kr: dict[str, Decimal] = {}
+        for idx, pt in enumerate(curve_points):
+            up_pts = [
+                p.model_copy(update={"zero_rate": p.zero_rate + BPS}) if i == idx else p
+                for i, p in enumerate(curve_points)
+            ]
+            dn_pts = [
+                p.model_copy(update={"zero_rate": p.zero_rate - BPS}) if i == idx else p
+                for i, p in enumerate(curve_points)
+            ]
+            k_val = DECIMAL_CTX.divide(DECIMAL_CTX.subtract(_pv_on(dn_pts), _pv_on(up_pts)), Decimal("2"))
+            kr[f"{pt.tenor_years}Y"] = k_val.quantize(Decimal("0.0000000001"))
+        return kr
+
+    @staticmethod
     def price(bond: BondTermSheet, market: MarketSnapshot) -> PricingResult:
         """Full pricing pipeline from either `quote_yield`, `quote_clean_price`, or `zero_curve`."""
         extra_hols = tuple(market.extra_holidays)
@@ -453,6 +490,11 @@ class BondPricer:
                 bond, market.settlement_date, dirty, curve, schedule=sched
             )
             z_spread_bps = DECIMAL_CTX.multiply(z_dec, Decimal("10000"))
+            kr_dv01 = BondPricer.compute_key_rate_dv01(
+                bond, market.settlement_date, market.zero_curve, z_dec, sched
+            )
+        else:
+            kr_dv01 = {}
 
         return PricingResult(
             bond_id=bond.bond_id,
@@ -466,6 +508,7 @@ class BondPricer:
             convexity=conv.quantize(Decimal("0.0000000001")),
             dv01=dv01.quantize(Decimal("0.0000000001")),
             z_spread_bps=z_spread_bps.quantize(Decimal("0.000001")) if z_spread_bps is not None else None,
+            key_rate_dv01=kr_dv01,
             cash_flows_remaining=len(future),
             next_coupon_date=next_cpn_date,
             is_ex_dividend=is_ex_div,

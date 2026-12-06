@@ -185,6 +185,7 @@ class PricingResult(BaseModel):
     convexity: Decimal
     dv01: Decimal
     z_spread_bps: Optional[Decimal] = None
+    key_rate_dv01: dict[str, Decimal] = Field(default_factory=dict)
     cash_flows_remaining: int
     next_coupon_date: Optional[date] = None
     is_ex_dividend: bool = False

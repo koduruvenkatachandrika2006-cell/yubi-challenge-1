@@ -44,7 +44,12 @@ def check_pinned_deps() -> None:
     unpinned = [ln for ln in lock_lines if "==" not in ln]
     if unpinned:
         raise AssertionError(f"Unpinned dependencies found in requirements.lock: {unpinned}")
-    print(f"[PASS] All {len(lock_lines)} dependencies strictly pinned with ==.")
+    # Verify Pygments (needed by pytest in --no-deps container builds) is present
+    names = {ln.split("==")[0].lower().replace("_", "-") for ln in lock_lines}
+    for required in ("numpy", "pydantic", "starlette", "uvicorn", "pytest", "pygments"):
+        if required not in names:
+            raise AssertionError(f"Missing core/transitive package in requirements.lock: {required}")
+    print(f"[PASS] All {len(lock_lines)} dependencies strictly pinned with == (closure verified).")
 
 
 def run_pytest() -> None:

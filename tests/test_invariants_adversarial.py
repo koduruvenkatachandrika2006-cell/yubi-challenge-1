@@ -168,5 +168,55 @@ def test_starlette_api_endpoints() -> None:
     data = json.loads(raw_p.decode("utf-8"))
     assert Decimal(data["clean_price"]) > Decimal("100")
 
+    st_s, raw_s = asyncio.run(
+        _asgi_call(
+            "POST",
+            "/api/schedule",
+            {
+                "bond": {
+                    "bond_id": "API-SCHED",
+                    "issuer": "Yubi",
+                    "face_value": "100.0",
+                    "issue_date": "2025-01-15",
+                    "maturity_date": "2027-01-15",
+                    "coupon_rate": "0.08",
+                    "frequency": 2,
+                }
+            },
+        )
+    )
+    assert st_s == 200
+    assert len(json.loads(raw_s.decode("utf-8"))) == 4
+
+    st_e, raw_e = asyncio.run(
+        _asgi_call(
+            "POST",
+            "/api/elasticity",
+            {
+                "bond": {
+                    "bond_id": "API-ELAS",
+                    "issuer": "Yubi",
+                    "face_value": "100.0",
+                    "issue_date": "2025-01-15",
+                    "maturity_date": "2030-01-15",
+                    "coupon_rate": "0.08",
+                    "frequency": 2,
+                },
+                "market": {"settlement_date": "2026-12-06", "quote_yield": "0.075"},
+                "demand": {
+                    "model": "LOGISTIC",
+                    "supply_target": "500.0",
+                    "reference_price": "100.0",
+                    "max_demand": "1200.0",
+                    "reservation_price": "101.0",
+                    "logistic_slope": "0.5",
+                },
+            },
+        )
+    )
+    assert st_e == 200
+    elas_data = json.loads(raw_e.decode("utf-8"))
+    assert abs(Decimal(elas_data["market_clearing"]["oversubscription_ratio"]) - Decimal("1")) < Decimal("1e-3")
+
     st_bad, _ = asyncio.run(_asgi_call("POST", "/api/price", {"bond": {}, "market": {}}))
     assert st_bad == 400

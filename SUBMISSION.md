@@ -11,7 +11,7 @@ Institutional fixed-income platforms like Yubi require a deterministic pricing e
 **User Flow (Primary Issuance & Secondary Desk):**
 1. **Ingest:** Validate `BondTermSheet` and `MarketSnapshot` inputs via strict Pydantic v2 models (`models.py`).
 2. **Schedule:** Generate adjusted cash flows using holiday calendars, stub rules, step-up coupons, amortizing principal, and ex-dividend windows.
-3. **Price & Risk:** Compute 34-digit `Decimal` clean/dirty prices, accrued interest, YTM, Z-spread, Macaulay/Modified duration, convexity, and DV01.
+3. **Price & Risk:** Compute 34-digit `Decimal` clean/dirty prices, accrued interest, YTM, Z-spread, Macaulay/Modified duration, convexity, DV01, and Key-Rate DV01.
 4. **Elasticity Clearing:** Sweep yields against demand curves to compute price/yield elasticities ($E_d, E_y$) and unique clearing price $P^*$ ($Q(P^*)=S$).
 5. **Batch & Audit:** Run vectorized NumPy sweeps verified against `Decimal` truth and render `output/dashboard.html`.
 
@@ -40,14 +40,14 @@ We engineered a **dual-path architecture**: a 34-digit `Decimal` core for audita
 **Edge Cases Tested (`tests/`):** 100-year bonds at `-2%` and `+95%` yields, leap-day maturities, short/long stubs, `MODIFIED_FOLLOWING` month-end rollbacks, ex-dividend negative accrued interest, and 100 randomized unseen bonds.
 
 ## 6. Empirical Benchmarks & Performance Metrics
-Measured on Windows 11, Python 3.13.14, NumPy 2.5.2, 4 worker threads, evaluating 25,000 bonds from the 6-bond portfolio (`data/sample_bonds.json`):
-- **Decimal Latency:** `p50 = 4,830.55 µs`, `p95 = 12,405.07 µs`, `p99 = 12,991.65 µs`.
-- **Vectorized Throughput:** `0.12781 s` for 25,000 bonds (**195,600 bonds/sec**, **1,174.8x speedup**).
+Measured on Windows 11, Python 3.13.14, NumPy 2.5.2, 4 worker threads, evaluating 25,000 bonds from the 6-bond portfolio (`data/sample_bonds.json`, including curve Z-spread & Key-Rate DV01):
+- **Decimal Latency:** `p50 = 12,541.25 µs`, `p95 = 39,780.57 µs`, `p99 = 54,999.54 µs`.
+- **Vectorized Throughput:** `0.15156 s` for 25,000 bonds (**164,953 bonds/sec**, **2,861.2x speedup**).
 - **Numerical Parity:** Max clean-price divergence `4.97e-11`; dirty `4.99e-11`.
-- **Tests:** 22/22 automated unit, edge, and invariant tests passing (`15.19 s`).
+- **Tests:** 22/22 automated unit, edge, and invariant tests passing (`23.29 s`).
 
 ## 7. Trade-Off Analysis & Scalability Limits
-- **Trade-Offs:** `Decimal` trades single-thread speed (~4.8 ms/bond including schedule generation) for audit-grade exactness; vectorization pads schedules to max maturity length $M$, trading $O(N \cdot M)$ memory for SIMD throughput.
+- **Trade-Offs:** `Decimal` trades single-thread speed (~12.5 ms/bond including Z-spread & 10-node Key-Rate DV01) for audit-grade exactness; vectorization pads schedules to max maturity length $M$, trading $O(N \cdot M)$ memory for SIMD throughput.
 - **10x Scale Bottlenecks & Remediation:** At 250k+ bonds, Python schedule construction in `_build_vectorized_tensors` and GIL contention become bottlenecks. Remediation: cache static schedules by `(bond_id, settlement_date)`, offload tensor packing to Rust/Cython, and shard `Decimal` verification across `ProcessPoolExecutor`.
 
 ## 8. AI Assistance Audit Log (Mandatory)

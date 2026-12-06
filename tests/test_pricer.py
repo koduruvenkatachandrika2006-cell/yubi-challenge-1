@@ -92,6 +92,9 @@ def test_z_spread_matches_flat_curve_shift() -> None:
     )
     assert res.z_spread_bps is not None
     assert abs(res.z_spread_bps - Decimal("150.0")) < Decimal("0.05")
+    # Key-rate DV01 sum invariant: sum across all nodes equals parallel curve DV01
+    kr_sum = sum(res.key_rate_dv01.values(), Decimal("0"))
+    assert abs(kr_sum - res.dv01) < Decimal("0.005")
 
 
 def test_zero_coupon_multi_year_duration_and_price() -> None:
