@@ -2,7 +2,7 @@
 **Candidate Name:** KODURU VENKATACHANDRIKA
 **Institution & Roll Identifier:** VIT AP AMARAVATI | 23BCE20203
 **GitHub Repository Link:** https://github.com/koduruvenkatachandrika2006-cell/yubi-challenge-1
-**Target Commit Hash:** 34ac94f43137cda7ac79b3a46a07ab72e509a9da
+**Target Commit Hash:** 1ca8e99b86fb98b12c587689eef0576b4c1222b3
 
 ## 1. Problem Definition
 Institutional fixed-income platforms like Yubi require a deterministic pricing engine handling diverse term-sheet conventions, complex cash-flow schedules, zero-coupon curve analytics, and demand-elasticity clearing without floating-point drift. Standard `float64` arithmetic introduces penny-level rounding discrepancies across accrued interest and amortizing schedules, while naive Newton-Raphson YTM solvers diverge on ultra-long or distressed bonds.
