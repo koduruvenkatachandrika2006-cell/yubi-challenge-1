@@ -1,0 +1,22 @@
+{
+  "inr_sovereign_zero_curve": [
+    {"tenor_years": "0.25", "zero_rate": "0.0645"},
+    {"tenor_years": "0.50", "zero_rate": "0.0655"},
+    {"tenor_years": "1.0",  "zero_rate": "0.0665"},
+    {"tenor_years": "2.0",  "zero_rate": "0.0672"},
+    {"tenor_years": "3.0",  "zero_rate": "0.0680"},
+    {"tenor_years": "5.0",  "zero_rate": "0.0688"},
+    {"tenor_years": "7.0",  "zero_rate": "0.0694"},
+    {"tenor_years": "10.0", "zero_rate": "0.0701"},
+    {"tenor_years": "15.0", "zero_rate": "0.0710"},
+    {"tenor_years": "30.0", "zero_rate": "0.0718"}
+  ],
+  "primary_issuance_demand_spec": {
+    "model": "LOGISTIC",
+    "supply_target": "500.0",
+    "reference_price": "100.0",
+    "max_demand": "1200.0",
+    "reservation_price": "100.75",
+    "logistic_slope": "0.65"
+  }
+}
