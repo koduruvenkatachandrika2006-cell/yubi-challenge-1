@@ -2,7 +2,7 @@
 **Candidate Name:** KODURU VENKATACHANDRIKA
 **Institution & Roll Identifier:** VIT AP AMARAVATI | 23BCE20203
 **GitHub Repository Link:** https://github.com/koduruvenkatachandrika2006-cell/yubi-challenge-1
-**Target Commit Hash:** 981158c18ec79a00bb801a95bca622d0ae6d0baa
+**Target Commit Hash:** f1b7f9cef3f57c90f189e882ac07c82b61e53e64
 
 ## 1. Problem Definition
 Institutional fixed-income platforms like Yubi require a deterministic pricing engine handling diverse term-sheet conventions, complex cash-flow schedules, zero-coupon curve analytics, and demand-elasticity clearing without floating-point drift. Standard `float64` arithmetic introduces penny-level rounding discrepancies across accrued interest and amortizing schedules, while naive Newton-Raphson YTM solvers diverge on ultra-long or distressed bonds.
@@ -24,10 +24,10 @@ We engineered a **dual-path architecture**: a 34-digit `Decimal` core for audita
 
 ## 4. System Architecture & Technical Approach
 - **Exact Fixed-Point Math:** `DECIMAL_CTX` enforces 34-digit decimal128 precision (`ROUND_HALF_EVEN`). Day-count fractions (`ACT/365F`, `ACT/360`, `ACT/ACT ISDA`, `ACT/ACT ICMA` with notional stub sub-periods, `30/360 US`, `30E/360`) execute exactly in `daycount.py`.
-- **Curve & Spread Pricing:** `ZeroCurve` (`curve.py`) applies log-linear discount interpolation ($DF(t)=\exp(-r(t)t)$), guaranteeing positive discount factors and piecewise constant forwards. Z-spread solves $\sum CF_i \exp(-(r(t_i)+z)t_i) = P_{\text{dirty}}$.
+- **Curve & Spread Pricing:** `ZeroCurve` (`curve.py`) applies 34-digit Decimal log-linear discount interpolation ($DF(t)=\exp(-r(t)t)$), guaranteeing positive discount factors and piecewise constant forwards. Z-spread solves $\sum CF_i \exp(-(r(t_i)+z)t_i) = P_{\text{dirty}}$.
 - **Well-Conditioned Solver:** `solve_ytm` transforms $P(y)=P_{\text{target}}$ into log-price space $\ln P(y)=\ln P_{\text{target}}$ via bracketed safeguarded Newton-Raphson with bisection fallback.
 - **Elasticity Model:** Supports isoelastic ($Q=A(P/P_0)^{\varepsilon}$) and logistic ($Q=Q_{\max}/(1+e^{k(P-P_0)})$) demand curves, linking duration to yield elasticity via $E_y = -E_d \cdot y \cdot D_{\text{mod}}$.
-- **Data Structures:** Immutable Pydantic schemas, `frozenset` holiday lookups ($O(1)$), and padded `(N, M)` `float64` NumPy tensors for contiguous SIMD discounting.
+- **Data Structures:** Frozen immutable Pydantic schemas (`frozen=True`), unadjusted accrual dates paired with rolled payment dates, algorithmic US/TARGET movable holidays plus `extra_holidays` overrides, and padded `(N, M)` `float64` NumPy tensors.
 
 ## 5. Invariants, Concurrency & Edge Conditions
 **Guaranteed System Invariants:**
@@ -41,13 +41,13 @@ We engineered a **dual-path architecture**: a 34-digit `Decimal` core for audita
 
 ## 6. Empirical Benchmarks & Performance Metrics
 Measured on Windows 11, Python 3.13.14, NumPy 2.5.2, 4 worker threads, evaluating 25,000 bonds from the 6-bond portfolio (`data/sample_bonds.json`, including curve Z-spread & Key-Rate DV01):
-- **Decimal Latency:** `p50 = 12,541.25 µs`, `p95 = 39,780.57 µs`, `p99 = 54,999.54 µs`.
-- **Vectorized Throughput:** `0.15156 s` for 25,000 bonds (**164,953 bonds/sec**, **2,861.2x speedup**).
-- **Numerical Parity:** Max clean-price divergence `4.97e-11`; dirty `4.99e-11`.
-- **Tests:** 22/22 automated unit, edge, and invariant tests passing (`23.29 s`).
+- **Decimal Latency:** `p50 = 14,815.20 µs`, `p95 = 37,773.50 µs`, `p99 = 44,964.25 µs`.
+- **Vectorized Throughput:** `0.36955 s` for 25,000 bonds (**67,650 bonds/sec**, **1,222.8x speedup**).
+- **Numerical Parity:** Max clean-price divergence `5.00e-11`; dirty `4.99e-11`.
+- **Tests:** 24/24 automated unit, edge, and invariant tests passing (`24.15 s`).
 
 ## 7. Trade-Off Analysis & Scalability Limits
-- **Trade-Offs:** `Decimal` trades single-thread speed (~12.5 ms/bond including Z-spread & 10-node Key-Rate DV01) for audit-grade exactness; vectorization pads schedules to max maturity length $M$, trading $O(N \cdot M)$ memory for SIMD throughput.
+- **Trade-Offs:** `Decimal` trades single-thread speed (~14.8 ms/bond including Z-spread & 10-node Key-Rate DV01) for audit-grade exactness; vectorization pads schedules to max maturity length $M$, trading $O(N \cdot M)$ memory for SIMD throughput. Fixed-income lunar holidays require `extra_holidays` input.
 - **10x Scale Bottlenecks & Remediation:** At 250k+ bonds, Python schedule construction in `_build_vectorized_tensors` and GIL contention become bottlenecks. Remediation: cache static schedules by `(bond_id, settlement_date)`, offload tensor packing to Rust/Cython, and shard `Decimal` verification across `ProcessPoolExecutor`.
 
 ## 8. AI Assistance Audit Log (Mandatory)
