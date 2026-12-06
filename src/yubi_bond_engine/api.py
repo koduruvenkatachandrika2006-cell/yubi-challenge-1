@@ -18,6 +18,12 @@ from yubi_bond_engine.models import BondTermSheet, DemandCurveSpec, MarketSnapsh
 from yubi_bond_engine.pricer import BondPricer
 from yubi_bond_engine.schedule import generate_schedule
 
+_NO_CACHE_HEADERS = {
+    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+
 _PLAYGROUND_HTML = """<!doctype html>
 <html lang="en">
 <head>
@@ -45,9 +51,12 @@ _PLAYGROUND_HTML = """<!doctype html>
     button:disabled{opacity:.65;cursor:wait}
     .metric{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)}
     .metric span:last-child{font-weight:700;color:var(--accent)}
+    .echo-box{margin-bottom:10px;padding:8px 10px;border-radius:6px;background:rgba(15,23,42,.75);border:1px solid var(--border);font-size:.78rem;color:var(--muted);line-height:1.45}
     .error-box{display:none;margin-bottom:12px;padding:10px 12px;border-radius:8px;background:rgba(239,68,68,.15);border:1px solid rgba(239,68,68,.55);color:#fecaca;font-size:.86rem;line-height:1.4;white-space:pre-wrap}
     .status-line{font-size:.8rem;color:var(--muted);margin-bottom:10px;min-height:18px}
     .status-line.ok{color:#34d399}
+    .status-line.dirty{color:#fbbf24}
+    .placeholder{color:var(--muted);font-size:.88rem;padding:12px 0}
     @media(max-width:780px){.grid,.row2{grid-template-columns:1fr}}
   </style>
 </head>
@@ -66,7 +75,7 @@ _PLAYGROUND_HTML = """<!doctype html>
       <div class="row2">
         <div>
           <label for="face">Face Value</label>
-          <input id="face" name="face" type="number" step="any" min="0.01" value="100.00"/>
+          <input id="face" name="face" type="text" inputmode="decimal" value="100.00"/>
         </div>
         <div>
           <label for="ctype">Coupon Type</label>
@@ -121,13 +130,14 @@ _PLAYGROUND_HTML = """<!doctype html>
           </select>
         </div>
       </div>
-      <button id="calc-btn" type="submit">Calculate Deterministic Price</button>
+      <button id="calc-btn" type="button">Calculate Deterministic Price</button>
     </form>
     <div class="card">
       <h3 style="margin-top:0">Deterministic Output (34-Digit Decimal)</h3>
       <div id="status-line" class="status-line">Ready.</div>
       <div id="error-box" class="error-box" role="alert"></div>
-      <div id="out">Click "Calculate Deterministic Price" to evaluate.</div>
+      <div id="echo-box" class="echo-box" style="display:none"></div>
+      <div id="out" class="placeholder">Click "Calculate Deterministic Price" to evaluate.</div>
     </div>
   </div>
 </div>
@@ -135,9 +145,19 @@ _PLAYGROUND_HTML = """<!doctype html>
 (function () {
   var isSubmitting = false;
 
+  function clearOutputs(placeholderMsg) {
+    var out = document.getElementById("out");
+    var echo = document.getElementById("echo-box");
+    out.textContent = placeholderMsg || "";
+    out.className = "placeholder";
+    echo.textContent = "";
+    echo.style.display = "none";
+  }
+
   function showError(msg) {
     var box = document.getElementById("error-box");
     var status = document.getElementById("status-line");
+    clearOutputs("Calculation failed — fix the input or API error above.");
     box.textContent = msg;
     box.style.display = "block";
     status.textContent = "Validation or API error.";
@@ -150,48 +170,66 @@ _PLAYGROUND_HTML = """<!doctype html>
     box.style.display = "none";
   }
 
-  function validateInputs() {
-    var faceRaw = document.getElementById("face").value.trim();
-    var ctype = document.getElementById("ctype").value;
-    var couponRaw = document.getElementById("coupon").value.trim();
-    var ytmRaw = document.getElementById("ytm").value.trim();
-    var issue = document.getElementById("issue").value.trim();
-    var mat = document.getElementById("mat").value.trim();
-    var settle = document.getElementById("settle").value.trim();
-    var freq = Number(document.getElementById("freq").value);
+  function readFormValues() {
+    return {
+      face: document.getElementById("face").value.trim(),
+      ctype: document.getElementById("ctype").value,
+      coupon: document.getElementById("coupon").value.trim(),
+      ytm: document.getElementById("ytm").value.trim(),
+      issue: document.getElementById("issue").value.trim(),
+      mat: document.getElementById("mat").value.trim(),
+      settle: document.getElementById("settle").value.trim(),
+      dc: document.getElementById("dc").value,
+      freq: Number(document.getElementById("freq").value)
+    };
+  }
 
-    var faceNum = Number(faceRaw);
-    if (!faceRaw || !Number.isFinite(faceNum) || faceNum <= 0) {
+  function validateInputs(v) {
+    var faceNum = Number(v.face);
+    if (!v.face || !Number.isFinite(faceNum) || faceNum <= 0) {
       return "Face Value must be a positive number (e.g., 100.00).";
     }
-    var couponNum = Number(couponRaw);
-    if (!couponRaw || !Number.isFinite(couponNum) || couponNum < -0.5 || couponNum > 2.0) {
+    var couponNum = Number(v.coupon);
+    if (!v.coupon || !Number.isFinite(couponNum) || couponNum < -0.5 || couponNum > 2.0) {
       return "Coupon Rate must be a decimal between -0.5 and 2.0 (e.g., 0.0718 for 7.18%).";
     }
-    if (ctype === "ZERO_COUPON" && couponNum !== 0) {
+    if (v.ctype === "ZERO_COUPON" && couponNum !== 0) {
       return "ZERO_COUPON bonds must have Coupon Rate equal to 0.";
     }
-    if (ctype !== "ZERO_COUPON" && freq === 0) {
+    if (v.ctype !== "ZERO_COUPON" && v.freq === 0) {
       return "FIXED coupon bonds require a non-zero payment frequency (1, 2, 4, or 12).";
     }
-    var ytmNum = Number(ytmRaw);
-    if (!ytmRaw || !Number.isFinite(ytmNum) || ytmNum < -0.5 || ytmNum > 5.0) {
+    var ytmNum = Number(v.ytm);
+    if (!v.ytm || !Number.isFinite(ytmNum) || ytmNum < -0.5 || ytmNum > 5.0) {
       return "Yield to Maturity must be a decimal between -0.5 and 5.0 (e.g., 0.0695 for 6.95%).";
     }
-    if (!issue || !mat || !settle) {
+    if (!v.issue || !v.mat || !v.settle) {
       return "Issue Date, Maturity Date, and Settlement Date are all required.";
     }
-    if (mat <= issue) {
-      return "Maturity Date must be strictly after Issue Date (" + issue + ").";
+    if (v.mat <= v.issue) {
+      return "Maturity Date must be strictly after Issue Date (" + v.issue + ").";
     }
-    if (settle < issue || settle >= mat) {
-      return "Settlement Date must be on/after Issue Date (" + issue + ") and strictly before Maturity Date (" + mat + ").";
+    if (v.settle < v.issue || v.settle >= v.mat) {
+      return "Settlement Date must be on/after Issue Date (" + v.issue + ") and strictly before Maturity Date (" + v.mat + ").";
     }
     return null;
   }
 
-  function renderMetrics(d) {
+  function renderMetrics(d, payload) {
+    var echo = document.getElementById("echo-box");
+    var ev = d.evaluated_inputs || {};
+    echo.textContent =
+      "Evaluated: Face " + (ev.face_value || payload.bond.face_value) +
+      " | Coupon " + (ev.coupon_rate || payload.bond.coupon_rate) +
+      " | YTM " + d.ytm +
+      " | Settle " + d.settlement_date +
+      " | Mat " + (ev.maturity_date || payload.bond.maturity_date) +
+      " | " + (ev.day_count || payload.bond.day_count) +
+      " | Freq " + String(ev.frequency !== undefined ? ev.frequency : payload.bond.frequency);
+    echo.style.display = "block";
+
     var out = document.getElementById("out");
+    out.className = "";
     out.textContent = "";
     var rows = [
       ["Clean Price", d.clean_price],
@@ -233,6 +271,12 @@ _PLAYGROUND_HTML = """<!doctype html>
     }
   }
 
+  function markInputsDirty() {
+    var status = document.getElementById("status-line");
+    status.textContent = "Inputs changed — click Calculate Deterministic Price to update.";
+    status.className = "status-line dirty";
+  }
+
   async function runPrice(evt) {
     if (evt && typeof evt.preventDefault === "function") {
       evt.preventDefault();
@@ -242,7 +286,8 @@ _PLAYGROUND_HTML = """<!doctype html>
     }
 
     clearError();
-    var validationError = validateInputs();
+    var v = readFormValues();
+    var validationError = validateInputs(v);
     if (validationError) {
       showError(validationError);
       return;
@@ -253,6 +298,7 @@ _PLAYGROUND_HTML = """<!doctype html>
     isSubmitting = true;
     btn.disabled = true;
     btn.textContent = "Calculating...";
+    clearOutputs("Calculating fresh deterministic price from /api/price...");
     status.textContent = "Evaluating deterministic 34-digit Decimal price...";
     status.className = "status-line";
 
@@ -262,23 +308,24 @@ _PLAYGROUND_HTML = """<!doctype html>
         bond: {
           bond_id: "PLAYGROUND-BOND",
           issuer: "Yubi Interactive Workbench",
-          face_value: document.getElementById("face").value.trim(),
-          issue_date: document.getElementById("issue").value,
-          maturity_date: document.getElementById("mat").value,
-          coupon_type: document.getElementById("ctype").value,
-          coupon_rate: document.getElementById("coupon").value.trim(),
-          frequency: Number(document.getElementById("freq").value),
-          day_count: document.getElementById("dc").value
+          face_value: v.face,
+          issue_date: v.issue,
+          maturity_date: v.mat,
+          coupon_type: v.ctype,
+          coupon_rate: v.coupon,
+          frequency: v.freq,
+          day_count: v.dc
         },
         market: {
-          settlement_date: document.getElementById("settle").value,
-          quote_yield: document.getElementById("ytm").value.trim()
+          settlement_date: v.settle,
+          quote_yield: v.ytm
         }
       };
 
       var resp = await fetch("/api/price", {
         method: "POST",
-        headers: {"Content-Type": "application/json"},
+        cache: "no-store",
+        headers: {"Content-Type": "application/json", "Cache-Control": "no-store"},
         body: JSON.stringify(payload)
       });
 
@@ -297,7 +344,7 @@ _PLAYGROUND_HTML = """<!doctype html>
         return;
       }
 
-      renderMetrics(data);
+      renderMetrics(data, payload);
       var elapsed = (performance.now() - t0).toFixed(1);
       status.textContent = "Calculated at " + new Date().toLocaleTimeString() + " (" + elapsed + " ms)";
       status.className = "status-line ok";
@@ -313,7 +360,13 @@ _PLAYGROUND_HTML = """<!doctype html>
   window.runPrice = runPrice;
 
   document.addEventListener("DOMContentLoaded", function () {
-    document.getElementById("ctype").addEventListener("change", syncCouponTypeUI);
+    document.getElementById("ctype").addEventListener("change", function () {
+      syncCouponTypeUI();
+      markInputsDirty();
+    });
+    document.getElementById("pricing-form").addEventListener("input", markInputsDirty);
+    document.getElementById("pricing-form").addEventListener("change", markInputsDirty);
+    document.getElementById("calc-btn").addEventListener("click", runPrice);
     document.getElementById("pricing-form").addEventListener("submit", runPrice);
     syncCouponTypeUI();
     runPrice();
@@ -350,7 +403,7 @@ async def _parse_json_dict(request: Request, required_keys: tuple[str, ...]) -> 
 
 
 async def index(_request: Request) -> HTMLResponse:
-    return HTMLResponse(_PLAYGROUND_HTML)
+    return HTMLResponse(_PLAYGROUND_HTML, headers=_NO_CACHE_HEADERS)
 
 
 async def report_view(_request: Request) -> HTMLResponse:
@@ -359,11 +412,14 @@ async def report_view(_request: Request) -> HTMLResponse:
         from yubi_bond_engine.cli import cmd_run
 
         cmd_run(bench_count=1000, output_dir=report_path.parent)
-    return HTMLResponse(report_path.read_text(encoding="utf-8"))
+    return HTMLResponse(report_path.read_text(encoding="utf-8"), headers=_NO_CACHE_HEADERS)
 
 
 async def health(_request: Request) -> JSONResponse:
-    return JSONResponse({"status": "ok", "engine": "yubi-bond-engine", "precision_digits": 34})
+    return JSONResponse(
+        {"status": "ok", "engine": "yubi-bond-engine", "precision_digits": 34},
+        headers=_NO_CACHE_HEADERS,
+    )
 
 
 async def api_price(request: Request) -> JSONResponse:
@@ -372,9 +428,19 @@ async def api_price(request: Request) -> JSONResponse:
         bond = BondTermSheet.model_validate(body["bond"])
         market = MarketSnapshot.model_validate(body["market"])
         result = BondPricer.price(bond, market)
-        return JSONResponse(result.model_dump(mode="json"))
+        payload = result.model_dump(mode="json")
+        payload["evaluated_inputs"] = {
+            "face_value": str(bond.face_value),
+            "coupon_type": bond.coupon_type.value,
+            "coupon_rate": str(bond.coupon_rate),
+            "issue_date": bond.issue_date.isoformat(),
+            "maturity_date": bond.maturity_date.isoformat(),
+            "day_count": bond.day_count.value,
+            "frequency": bond.frequency.value,
+        }
+        return JSONResponse(payload, headers=_NO_CACHE_HEADERS)
     except Exception as exc:
-        return JSONResponse({"error": _format_error(exc)}, status_code=400)
+        return JSONResponse({"error": _format_error(exc)}, status_code=400, headers=_NO_CACHE_HEADERS)
 
 
 async def api_schedule(request: Request) -> JSONResponse:
@@ -382,9 +448,9 @@ async def api_schedule(request: Request) -> JSONResponse:
         body = await _parse_json_dict(request, ("bond",))
         bond = BondTermSheet.model_validate(body["bond"])
         sched = generate_schedule(bond)
-        return JSONResponse([cf.model_dump(mode="json") for cf in sched])
+        return JSONResponse([cf.model_dump(mode="json") for cf in sched], headers=_NO_CACHE_HEADERS)
     except Exception as exc:
-        return JSONResponse({"error": _format_error(exc)}, status_code=400)
+        return JSONResponse({"error": _format_error(exc)}, status_code=400, headers=_NO_CACHE_HEADERS)
 
 
 async def api_elasticity(request: Request) -> JSONResponse:
@@ -400,10 +466,11 @@ async def api_elasticity(request: Request) -> JSONResponse:
             {
                 "at_quote": at_quote.model_dump(mode="json"),
                 "market_clearing": clearing.model_dump(mode="json"),
-            }
+            },
+            headers=_NO_CACHE_HEADERS,
         )
     except Exception as exc:
-        return JSONResponse({"error": _format_error(exc)}, status_code=400)
+        return JSONResponse({"error": _format_error(exc)}, status_code=400, headers=_NO_CACHE_HEADERS)
 
 
 app = Starlette(

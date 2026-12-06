@@ -59,13 +59,18 @@ def test_dashboard_html_routes_and_form_structure() -> None:
         html_text = body.decode("utf-8")
         assert "Yubi High-Precision Bond Pricing" in html_text
 
-    _, _, wb_body = asyncio.run(_asgi_request("GET", "/"))
+    _, wb_headers, wb_body = asyncio.run(_asgi_request("GET", "/"))
+    assert "no-store" in wb_headers.get("cache-control", "")
     wb_html = wb_body.decode("utf-8")
     assert 'id="pricing-form"' in wb_html
     assert 'id="calc-btn"' in wb_html
     assert 'id="error-box"' in wb_html
+    assert 'id="echo-box"' in wb_html
     assert 'id="status-line"' in wb_html
+    assert 'addEventListener("click", runPrice)' in wb_html
     assert 'addEventListener("submit", runPrice)' in wb_html
+    assert 'cache: "no-store"' in wb_html
+    assert 'clearOutputs("Calculation failed' in wb_html
     assert "innerHTML" not in wb_html  # Safe DOM textContent rendering prevents XSS
 
 
@@ -104,6 +109,57 @@ def test_api_price_matches_decimal_engine_across_updates() -> None:
     assert Decimal(res_b["clean_price"]) == expected_b.clean_price
     assert Decimal(res_b["dirty_price"]) == expected_b.dirty_price
     assert Decimal(res_b["dv01"]) == expected_b.dv01
+
+
+def test_api_price_changes_across_every_input_dimension_and_repeat_consistency() -> None:
+    base = {
+        "bond": {
+            "bond_id": "PLAYGROUND-BOND",
+            "issuer": "Yubi Interactive Workbench",
+            "face_value": "100.00",
+            "issue_date": "2024-08-14",
+            "maturity_date": "2034-08-14",
+            "coupon_type": "FIXED",
+            "coupon_rate": "0.0718",
+            "frequency": 2,
+            "day_count": "ACT/ACT ICMA",
+        },
+        "market": {"settlement_date": "2026-12-06", "quote_yield": "0.0695"},
+    }
+
+    def _call(payload: dict) -> dict:
+        st, hdrs, raw = asyncio.run(_asgi_request("POST", "/api/price", json.dumps(payload).encode()))
+        assert st == 200
+        assert "no-store" in hdrs.get("cache-control", "")
+        return json.loads(raw.decode())
+
+    r_base = _call(base)
+    # 1. Repeat with unchanged inputs -> identical outputs
+    r_repeat = _call(base)
+    for k in ("clean_price", "dirty_price", "accrued_interest", "macaulay_duration", "modified_duration", "convexity", "dv01"):
+        assert r_repeat[k] == r_base[k]
+
+    # 2. Change coupon rate individually
+    r_cpn = _call({**base, "bond": {**base["bond"], "coupon_rate": "0.0900"}})
+    assert Decimal(r_cpn["clean_price"]) > Decimal(r_base["clean_price"])
+    assert Decimal(r_cpn["accrued_interest"]) > Decimal(r_base["accrued_interest"])
+    assert r_cpn["evaluated_inputs"]["coupon_rate"] == "0.0900"
+
+    # 3. Change yield individually
+    r_ytm = _call({**base, "market": {**base["market"], "quote_yield": "0.0850"}})
+    assert Decimal(r_ytm["clean_price"]) < Decimal(r_base["clean_price"])
+    assert r_ytm["accrued_interest"] == r_base["accrued_interest"]
+
+    # 4. Change settlement date individually
+    r_settle = _call({**base, "market": {**base["market"], "settlement_date": "2027-01-15"}})
+    assert r_settle["accrued_interest"] != r_base["accrued_interest"]
+    assert r_settle["dirty_price"] != r_base["dirty_price"]
+
+    # 5. Change maturity date individually
+    r_mat = _call({**base, "bond": {**base["bond"], "maturity_date": "2030-08-14"}})
+    assert r_mat["cash_flows_remaining"] < r_base["cash_flows_remaining"]
+    assert Decimal(r_mat["modified_duration"]) < Decimal(r_base["modified_duration"])
+    assert r_mat["evaluated_inputs"]["maturity_date"] == "2030-08-14"
 
 
 def test_api_readable_errors_on_malformed_and_invalid_inputs() -> None:

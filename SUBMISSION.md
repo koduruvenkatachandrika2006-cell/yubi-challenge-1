@@ -44,7 +44,7 @@ Like-for-like 5-metric yield valuation (`clean`, `dirty`, `mod_dur`, `convexity`
 - **Decimal Latency:** `p50 = 3,907.55 µs`, `p95 = 6,862.09 µs`, `p99 = 7,381.96 µs`.
 - **NumPy Kernel vs. E2E:** Kernel `0.13833 s` (**180,729 bonds/sec**, **657.7x speedup**); E2E incl. 25,000 schedules & packing `16.7914 s` (**1,489 bonds/sec**, **5.4x speedup**).
 - **5-Metric Parity (`n=1,000`):** Max diff `clean = 5.00e-11`, `dirty = 4.99e-11`, `mod_dur = 4.99e-11`, `conv = 4.99e-11`, `dv01 = 4.99e-11`.
-- **Tests:** 32/32 automated tests passing (`15.18 s`).
+- **Tests:** 33/33 automated tests passing (`16.85 s`).
 
 ## 7. Trade-Off Analysis & Scalability Limits
 - **Trade-Offs:** `Decimal` trades speed (~3.9 ms/bond yield-only; higher with 10-node KR-DV01) for audit-grade exactness; vectorization pads to max maturity $M$, trading $O(N \cdot M)$ memory for SIMD speed. Lunar holidays require `extra_holidays`.
