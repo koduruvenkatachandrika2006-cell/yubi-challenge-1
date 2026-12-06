@@ -1,8 +1,8 @@
 **Submission Header:** Problem 1 – High-Precision Bond Pricing Engine
-**Candidate Name:** [YOUR FULL NAME]
-**Institution & Roll Identifier:** [COLLEGE NAME | ROLL NUMBER]
+**Candidate Name:** KODURU VENKATACHANDRIKA
+**Institution & Roll Identifier:** VIT AP AMARAVATI | 23BCE20203
 **GitHub Repository Link:** https://github.com/koduruvenkatachandrika2006-cell/yubi-challenge-1
-**Target Commit Hash:** [GIT COMMIT SHA]
+**Target Commit Hash:** 981158c18ec79a00bb801a95bca622d0ae6d0baa
 
 ## 1. Problem Definition
 Institutional fixed-income platforms like Yubi require a deterministic pricing engine handling diverse term-sheet conventions, complex cash-flow schedules, zero-coupon curve analytics, and demand-elasticity clearing without floating-point drift. Standard `float64` arithmetic introduces penny-level rounding discrepancies across accrued interest and amortizing schedules, while naive Newton-Raphson YTM solvers diverge on ultra-long or distressed bonds.
