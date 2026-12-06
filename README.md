@@ -12,9 +12,9 @@ A deterministic, institutional-grade fixed-income pricing, risk analytics, and p
                        │
                        ▼
         [2] Calendar & Schedule Engine (calendar.py, daycount.py, schedule.py)
-            • Holiday rolling (IN_MUMBAI, US_NYSE, TARGET) & EOM preservation
+            • Holiday rolling (IN_MUMBAI fixed + extra_holidays, algorithmic US_NYSE & TARGET) & EOM preservation
             • Day counts: ACT/ACT (ICMA & ISDA), ACT/365F, ACT/360, 30/360 US, 30E/360
-            • Stubs (SHORT/LONG FIRST & LAST), Step-Up, Amortizing, Zero-Coupon, Ex-Div
+            • Unadjusted accrual periods vs. rolled payment dates, Stubs, Step-Up, Amortizing, Zero-Coupon, Ex-Div
                        │
             ┌──────────┴──────────┐
             ▼                     ▼
@@ -64,12 +64,14 @@ Open `http://127.0.0.1:8000` for the live Bond Pricing Workbench (`POST /api/pri
 ## Automated Test & Pre-Submission Verification
 
 ```bash
-# Run full unit, edge-case, adversarial & invariant test suite (22 tests)
+# Run full unit, edge-case, adversarial & invariant test suite (24 tests)
 python -m pytest
 
 # Verify repo structure, pinned dependencies, SUBMISSION.md <= 800 words, and tests
 python scripts/verify_submission.py
 ```
+
+> **Holiday Calendar Note:** `US_NYSE` and `TARGET` compute movable exchange holidays algorithmically (Easter/Good Friday, Thanksgiving, Memorial/Labor Day, observed weekends). `IN_MUMBAI` includes fixed Indian national holidays (`Jan 26`, `May 1`, `Aug 15`, `Oct 2`, `Dec 25`); year-specific lunar/exchange holidays (Diwali, Eid, Holi) are injected dynamically via `MarketSnapshot.extra_holidays` rather than hardcoded as a partial official calendar.
 
 ## Repository Structure
 

@@ -20,3 +20,8 @@ jobs:
         run: python scripts/verify_submission.py
       - name: Run one-command end-to-end pipeline
         run: python run.py
+      - name: Build and verify production Docker container
+        run: |
+          docker build -t yubi-bond-engine:ci .
+          docker run --rm yubi-bond-engine:ci python -m pytest
+          docker run --rm yubi-bond-engine:ci
